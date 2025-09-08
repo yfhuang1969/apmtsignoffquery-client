@@ -1,66 +1,91 @@
 <template>
-  <div class="form-query" :class="{ 'dark-mode': isDarkMode }">
-    <h3>表單追蹤查詢</h3>
-    <div class="query-form query-form-col">
-      <!-- 第一排：表單類型、單號 -->
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">表單類型：</label>
-          <select v-model="formType" required class="form-input query-input">
-            <option v-for="type in formTypes" :value="type.no">{{ type.docName }}</option>
-          </select>
+  <div class="query-ai-row">
+    <!-- 左側：表單查詢 -->
+    <div class="form-query" :class="{ 'dark-mode': isDarkMode }">
+      <div class="query-form query-form-col">
+        <h4>表單查詢</h4>
+        <!-- 第一排：表單類型、單號 -->
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">表單類型：</label>
+            <select v-model="formType" required class="form-input query-input">
+              <option v-for="type in formTypes" :value="type.no">{{ type.docName }}</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">單號：</label>
+            <input v-model="formNumber" @blur="formatFormNumber" placeholder="可輸入單號" maxlength="20" class="form-input query-input" />
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">單號：</label>
-          <input v-model="formNumber" @blur="formatFormNumber" placeholder="可輸入單號" maxlength="20" class="form-input query-input" />
+        <!-- 第二排：申請者姓名 -->
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">申請人：</label>
+            <input v-model="applicantName" placeholder="可輸入申請者姓名" maxlength="20" class="form-input query-input" />
+          </div>
         </div>
-      </div>
-      <!-- 第二排：申請者姓名 -->
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">申請人：</label>
-          <input v-model="applicantName" placeholder="可輸入申請者姓名" maxlength="20" class="form-input query-input" />
+        <!-- 第三排：供應商、商品 -->
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">供應商：</label>
+            <input v-model="supplyerName" placeholder="可輸入供應商" maxlength="30" class="form-input query-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">商品：</label>
+            <input v-model="goods" placeholder="可輸入商品" maxlength="30" class="form-input query-input" />
+          </div>
         </div>
-      </div>
-      <!-- 第三排：供應商、商品 -->
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">供應商：</label>
-          <input v-model="supplyerName" placeholder="可輸入供應商" maxlength="30" class="form-input query-input" />
+        <!-- 第四排：起始日期、結束日期 -->
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">起始日期：</label>
+            <input type="date" v-model="startDate" class="form-input query-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">結束日期：</label>
+            <input type="date" v-model="endDate" class="form-input query-input" />
+          </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">商品：</label>
-          <input v-model="goods" placeholder="可輸入商品" maxlength="30" class="form-input query-input" />
+        <!-- 第五排：查詢button -->
+        <div class="form-row">
+          <div class="form-group btn-group">
+            <button @click="queryApplicant" :disabled="loading" class="form-btn">查詢</button>
+          </div>
+          <span class="error" v-if="error">{{error}}</span>
         </div>
-      </div>
-      <!-- 第四排：起始日期、結束日期 -->
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">起始日期：</label>
-          <input type="date" v-model="startDate" class="form-input query-input" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">結束日期：</label>
-          <input type="date" v-model="endDate" class="form-input query-input" />
-        </div>
-      </div>
-      <!-- 第五排：查詢button -->
-      <div class="form-row">
-        <div class="form-group btn-group">
-          <button @click="queryApplicant" :disabled="loading" class="form-btn">查詢</button>
-        </div>
-        <span class="error" v-if="error">{{error}}</span>
       </div>
     </div>
-
-    <!-- 查詢中動畫 -->
-    <div v-if="loading" class="loading-spinner">
-      查詢中...
+    <!-- 右側：AI表單查詢 -->
+    <div class="form-query" :class="{ 'dark-mode': isDarkMode }">
+      <div class="query-form query-form-col">
+        <h4>AI表單查詢</h4>
+        <div class="form-row">
+          <textarea
+            v-model="aiPrompt"
+            class="ai-textbox"
+            placeholder="請輸入查詢需求，例如：查詢某某某近一個月的採購單商品"
+            rows="8"
+          ></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group btn-group">
+            <button @click="queryByAI" :disabled="loading" class="form-btn">AI查詢</button>
+          </div>
+          <span class="error" v-if="error">{{error}}</span>
+      </div>
     </div>
+      <!-- 查詢中動畫 -->
+      <div v-if="loading" class="loading-spinner">
+        查詢中...
+      </div>
+    </div>
+  </div>
 
+  <!-- 查詢結果與簽核狀態表格 -->
+  <div class="form-result" :class="{ 'dark-mode': isDarkMode }">
     <!-- 第二個框：查詢結果 -->
     <div v-if="masterList.length > 0" class="result-section">
-      <h3>表單查詢結果</h3>
+      <h3>查詢結果</h3>
       <table class="result-table">
         <thead>
           <tr>
@@ -155,7 +180,7 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </div>  
 </template>
 
 <script>
@@ -202,7 +227,11 @@ export default {
     });
 
     const formatFormNumber = () => {
-      formNumber.value = formNumber.value.toUpperCase();
+      // 只允許輸入單一張表單號碼
+      let nums = formNumber.value.replace(/\s+/g, '').toUpperCase();
+      // 只取第一筆（逗號分隔）
+      nums = nums.split(',').filter(n => n)[0] || '';
+      formNumber.value = nums;
     };
 
     // 查詢申請者主檔與明細
@@ -264,6 +293,12 @@ export default {
     const querySignStatus = async (docNo) => {
       loading.value = true;
       signStatus.value = [];
+      error.value = '';
+      // 依 docNo 的第6碼+1 設定 formTypeId
+      //let formTypeId = 1;
+      if (docNo && docNo.length >= 6 && !isNaN(parseInt(docNo[5], 10))) {
+        formType.value = parseInt(docNo[5], 10) + 1;
+      }
       try {
         const res = await axios.post('/api/form-query', {
           formTypeId: formType.value,
@@ -283,6 +318,39 @@ export default {
       }
     };
 
+    const aiPrompt = ref('');
+    const aiResult = ref('');
+//    const error = ref('');
+
+    const queryByAI = async () => {
+      error.value = '';
+      masterList.value = [];
+      signStatus.value = [];
+
+      if (!aiPrompt.value.trim()) {
+        error.value = '請輸入查詢需求';
+        return;
+      }
+      loading.value = true;
+      try {
+        const res = await axios.post('/api/form-query-by-openai', {
+          userQuery: aiPrompt.value
+        });
+        console.log('AI查詢回傳', res.data);
+        if (res.data.success && res.data.data) {
+          // 只取 res.data.data
+          masterList.value = Array.isArray(res.data.data.data) ? res.data.data.data : [res.data.data.data];
+          console.log('masterList.value', masterList.value);
+        } else {
+          error.value = res.data.message;
+        }
+      } catch (e) {
+        error.value = 'AI 查詢失敗: ' + e.message;
+      } finally {
+        loading.value = false;
+      }
+    };
+
     return {
       isDarkMode,
       formTypes,
@@ -297,37 +365,54 @@ export default {
       loading,
       masterList,
       signStatus,
+      aiPrompt,
       queryApplicant,
-      querySignStatus
+      querySignStatus,
+      queryByAI
     };
   }
 };
 </script>
 
+
 <style scoped>
+.query-ai-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 40px;
+  max-width: 1200px;
+  margin: 0 auto 20px auto;
+  flex-wrap: wrap; /* 螢幕太窄時自動換行 */
+}
+
 .form-query {
-  margin-top: 30px;
+  flex: 1 1 380px;
+  min-width: 340px;
+  max-width: 550px;
+  margin-top: 3px;
+  font-size: 1rem;
 }
 
 .query-form-col {
   display: flex;
   flex-direction: column;
-  align-items: center;
+/*  align-items: center;*/
   gap: 10px;
-  width: 600px;
-  margin: 20px auto 20px auto; /* 修正這一行 */
+  width: 550px;
+  margin: 10px auto 10px auto; 
   padding-top: 10px;
 }
 
 .form-row {
   display: flex;
   flex-direction: row;
-  width: 100%;
+  width: 95%;
   gap: 10px;
   justify-content: flex-start;
 }
 
-/* 只針對查詢button那一排置中 */
 .form-row:last-of-type {
   justify-content: left;
 }
@@ -342,19 +427,19 @@ export default {
   width: 90px;
   min-width: 90px;
   text-align: left;
+  margin-left: 8px;
   margin-right: 8px;
-  font-size: 1rem;
 }
 
 .form-input,
 .query-input {
-  width: 176px;
+  width: 150px;
   min-width: 140px;
-  max-width: 200px;
-  height: 32px;
-  font-size: 1rem;
+  max-width: 150px;
+  height: 28px;
   text-align: left;
   box-sizing: border-box;
+  margin-left: 1px;
 }
 
 .btn-group {
@@ -364,38 +449,66 @@ export default {
 }
 
 .form-btn {
-  min-width: 80px;
-  height: 32px;
-  font-size: 1rem;
-  margin-left: 30;
-  text-align: center;
+  height: 28px;
+  width:30%;
+  background: #2d8cf0;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: background 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-textbox {
+  width: 95%;
+  min-height: 80px;
+  resize: vertical;
+  padding: 8px;
+  margin-left: 12px;
+  margin-bottom: 2px;
+  border-radius: 4px;
+  border: 1px solid #888;
 }
 
 .error {
   color: #ff4444;
-  margin-left: 0px;
+  margin-left: 2px;
   font-size: 1rem;
   text-align: left;
 }
 
 .loading-spinner {
   margin: 16px 0;
-  font-size: 1.1rem;
+  font-size: 1rem;
   color: #2d8cf0;
   text-align: center;
   letter-spacing: 2px;
 }
 
-.result-section {
-  margin-top: 20px;
+.form-result {
+  flex: 1 1 98%;
+  margin-top: 3px;
+  font-size: 1rem;
+}
+
+.result-section,
+.approval-section {
+  width:98%;
+  margin: 5px auto;
+  background: #f9f9f9;
+  padding: 5px;
+  border-radius: 5px;
+  transition: background-color 0.3s;
 }
 
 .result-table {
   width: 100%;
-  min-width: 100%;
-  max-width: 100%;
   border-collapse: collapse;
-  margin-top: 20px;
+  margin-top: 5px;
 }
 
 .result-table th,
@@ -403,14 +516,13 @@ export default {
   border: 1px solid #ccc;
   padding: 6px 8px;
   text-align: center;
-  font-size: 1rem;
 }
 
 .result-table th:nth-child(1),
 .result-table td:nth-child(1) {
-  width: 160px;
-  min-width: 160px;
-  max-width: 160px;
+  width: 90px;
+  min-width: 90px;
+  max-width: 110px;
   word-break: break-all;
 }
 .result-table th:nth-child(2),
@@ -427,9 +539,9 @@ export default {
 }
 .result-table th:nth-child(4),
 .result-table td:nth-child(4) {
-  width: 80px;
-  min-width: 80px;
-  max-width: 80px;
+  width: 70px;
+  min-width: 70px;
+  max-width: 70px;
 }
 .result-table th:nth-child(5),
 .result-table td:nth-child(5) {
@@ -445,11 +557,11 @@ export default {
 }
 
 .detail-table {
-  width: 100%;
-  min-width: 500px;
-  max-width: 500px;
+  width: 98%;
+  min-width: 580px;
+  max-width: 580px;
   border-collapse: collapse;
-  margin: 0 auto;
+  margin: 5 auto;
   table-layout: fixed;
 }
 
@@ -465,17 +577,16 @@ export default {
 .detail-table th:nth-child(1),
 .detail-table td:nth-child(1) { width: 30px; }
 .detail-table th:nth-child(2),
-.detail-table td:nth-child(2) { width: 120px; }
+.detail-table td:nth-child(2) { width: 140px; }
 .detail-table th:nth-child(3),
 .detail-table td:nth-child(3) { width: 60px; }
 .detail-table th:nth-child(4),
-.detail-table td:nth-child(4) { width: 60px; }
+.detail-table td:nth-child(4) { width: 50px; }
 .detail-table th:nth-child(5),
 .detail-table td:nth-child(5) { width: 40px; }
 .detail-table th:nth-child(6),
-.detail-table td:nth-child(6) { width: 200px; text-align: left; }
+.detail-table td:nth-child(6) { width: 220px; text-align: left; }
 
-/* 基礎樣式 */
 .result-section {
   background: #f9f9f9;
   padding: 20px;
@@ -484,7 +595,7 @@ export default {
 }
 
 .result-table {
-  width: 100%;
+  width: 98%;
   border-collapse: collapse;
   margin-top: 20px;
 }
@@ -503,24 +614,22 @@ export default {
   top: 0;
 }
 
-/* 奇數行底色 */
 .result-table tbody tr:nth-child(odd) {
   background-color: #fdfdfd;
 }
 
-/* 滑鼠懸停效果 */
 .result-table tbody tr:hover {
   background-color: #f0f0f0;
 }
 
-/* 深色模式樣式 */
 .form-query.dark-mode {
   color: #e0e0e0;
   background-color: #121212;
 }
 
 .dark-mode .query-form,
-.dark-mode .result-section {
+.dark-mode .result-section,
+.dark-mode .approval-section {
   background-color: #1e1e1e;
 }
 
@@ -563,7 +672,6 @@ export default {
   color: #ff6b6b;
 }
 
-/* 查詢中動畫樣式 */
 .loading-spinner {
   position: fixed;
   top: 50%;
@@ -574,7 +682,6 @@ export default {
   border-radius: 8px;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
   z-index: 1000;
-  font-size: 1.2rem;
   color: #333;
   display: flex;
   align-items: center;
@@ -597,21 +704,11 @@ export default {
   100% { transform: rotate(360deg); }
 }
 
-.approval-section {
-  margin-top: 20px;
-  background: #f9f9f9;
-  padding: 20px;
-  border-radius: 5px;
-  transition: background-color 0.3s;
-}
-.dark-mode .approval-section {
-  background-color: #1e1e1e;
-}
-
 .approval-table {
-  width: 100%;
+  width: 98%;
   border-collapse: collapse;
-  margin-top: 20px;
+  margin-top: 10px;
+  table-layout: fixed;
 }
 
 .approval-table th,
@@ -619,7 +716,6 @@ export default {
   border: 1px solid #ccc;
   padding: 6px 8px;
   text-align: center;
-  font-size: 1rem;
 }
 
 .approval-table th {
@@ -628,12 +724,117 @@ export default {
   top: 0;
 }
 
+.approval-table th:nth-child(1),
+.approval-table td:nth-child(1) {
+  width: 40px;
+  min-width: 40px;
+  max-width: 42px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(2),
+.approval-table td:nth-child(2) {
+  width: 100px;
+  min-width: 100px;
+  max-width: 120px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(3),
+.approval-table td:nth-child(3) {
+  width: 160px;
+  min-width: 160px;
+  max-width: 180px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(4),
+.approval-table td:nth-child(4) {
+  width: 100px;
+  min-width: 100px;
+  max-width: 120px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(5),
+.approval-table td:nth-child(5) {
+  width: 100px;
+  min-width: 100px;
+  max-width: 120px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(6),
+.approval-table td:nth-child(6) {
+  width: 100px;
+  min-width: 100px;
+  max-width: 120px;
+  word-break: break-all;
+}
+
+.approval-table th:nth-child(7),
+.approval-table td:nth-child(7) {
+  width: 430px;
+  min-width: 430px;
+  max-width: 450px;
+  word-break: break-all;
+}
+.approval-table td:nth-child(7) {
+  overflow-x: auto;
+}
+
 .approval-table tbody tr:nth-child(odd) {
   background-color: #f7faff;
 }
 
 .approval-table tbody tr:hover {
   background-color: #e6f0ff;
+}
+
+/* 基本樣式 */
+.approvers-table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.approvers-table th,
+.approvers-table td {
+  border: 1px solid #ccc;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 0.85rem;
+  word-break: break-word; /* 使用 break-word 而不是 break-all */
+  overflow-wrap: break-word;
+}
+
+/* 明確設定每個欄位的寬度 */
+.approvers-table th:nth-child(1),
+.approvers-table td:nth-child(1) { 
+  width: 33.33% !important; /* 使用同等比例 */
+  min-width: 120px;
+}
+
+.approvers-table th:nth-child(2),
+.approvers-table td:nth-child(2) { 
+  width: 33.33% !important;
+  min-width: 120px;
+}
+
+.approvers-table th:nth-child(3),
+.approvers-table td:nth-child(3) { 
+  width: 33.33% !important;
+  min-width: 120px;
+}
+    
+/* 確保父容器不會限制寬度 */
+.approval-table td:nth-child(7) {
+  padding: 10px;
+  min-width: 430px;
+}
+
+.approval-table td:nth-child(7) > table {
+  width: 100%;
 }
 
 .dark-mode .approval-table th,
@@ -653,38 +854,4 @@ export default {
   background-color: #333;
 }
 
-/* approvers-table 寬度放大 */
-.approvers-table {
-  width: 320px;
-  min-width: 320px;
-  max-width: 400px;
-  border-collapse: collapse;
-  margin: 0 auto;
-  table-layout: fixed;
-}
-
-.approvers-table th,
-.approvers-table td {
-  border: 1px solid #ccc;
-  padding: 4px 6px;
-  text-align: center;
-  font-size: 0.95rem;
-  word-break: break-all;
-}
-
-/* approval-table 第三欄(單號)及第五欄(提交時間)寬度縮小 */
-.approval-table th:nth-child(3),
-.approval-table td:nth-child(3) {
-  width: 100px;
-  min-width: 100px;
-  max-width: 120px;
-  word-break: break-all;
-}
-.approval-table th:nth-child(5),
-.approval-table td:nth-child(5) {
-  width: 100px;
-  min-width: 100px;
-  max-width: 120px;
-  word-break: break-all;
-}
 </style>
