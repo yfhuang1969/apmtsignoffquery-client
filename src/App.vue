@@ -210,7 +210,7 @@ export default {
     // 日期預設
     const today = new Date();
     const lastMonth = new Date();
-    lastMonth.setMonth(today.getMonth() - 1);
+    lastMonth.setMonth(today.getMonth() - 3);
     const formatDate = d => d.toISOString().slice(0, 10);
     const startDate = ref(formatDate(lastMonth));
     const endDate = ref(formatDate(today));
@@ -255,8 +255,8 @@ export default {
         formError.value = '結束日期不可早於起始日期';
         return;
       }
-      if (diff > 31) {
-        formError.value = '日期區間不可超過31天';
+      if (diff > 93) {
+        formError.value = '日期區間不可超過93天';
         return;
       }
       // 其他條件檢查
