@@ -50,8 +50,8 @@
         <div class="form-row">
           <div class="form-group btn-group">
             <button @click="queryApplicant" :disabled="loading" class="form-btn">查詢</button>
+            <span class="error" v-if="formError">{{formError}}</span>
           </div>
-          <span class="error" v-if="error">{{error}}</span>
         </div>
       </div>
     </div>
@@ -70,8 +70,8 @@
         <div class="form-row">
           <div class="form-group btn-group">
             <button @click="queryByAI" :disabled="loading" class="form-btn">AI查詢</button>
+            <span class="error" v-if="aiError">{{aiError}}</span>
           </div>
-          <span class="error" v-if="error">{{error}}</span>
       </div>
     </div>
       <!-- 查詢中動畫 -->
@@ -200,9 +200,10 @@ export default {
     const applicantName = ref('');
     const supplyerName = ref('');
     const goods = ref('');
-    const masterList = ref([]);
-    const signStatus = ref([]);
-    const error = ref('');
+  const masterList = ref([]);
+  const signStatus = ref([]);
+  const formError = ref('');
+  const aiError = ref('');
     const loading = ref(false);
     const isDarkMode = ref(false);
 
@@ -236,13 +237,14 @@ export default {
 
     // 查詢申請者主檔與明細
     const queryApplicant = async () => {
-      error.value = '';
+      formError.value = '';
+      aiError.value = '';
       masterList.value = [];
       signStatus.value = []; // ← 修正這裡
 
       // 日期必填且差距不可超過31天
       if (!startDate.value || !endDate.value) {
-        error.value = '請選擇起始日期與結束日期';
+        formError.value = '請選擇起始日期與結束日期';
         return;
       }
 
@@ -250,20 +252,20 @@ export default {
       const end = new Date(endDate.value);
       const diff = (end - start) / (1000 * 60 * 60 * 24);
       if (diff < 0) {
-        error.value = '結束日期不可早於起始日期';
+        formError.value = '結束日期不可早於起始日期';
         return;
       }
       if (diff > 31) {
-        error.value = '日期區間不可超過31天';
+        formError.value = '日期區間不可超過31天';
         return;
       }
       // 其他條件檢查
       if (!formType.value) {
-        error.value = '請選擇表單類型';
+        formError.value = '請選擇表單類型';
         return;
       }
       if (!formNumber.value && !applicantName.value && !supplyerName.value && !goods.value) {
-        error.value = '請至少輸入單號、申請者姓名、供應商、商品其中一項';
+        formError.value = '請至少輸入單號、申請者姓名、供應商、商品其中一項';
         return;
       }
       loading.value = true;
@@ -280,10 +282,10 @@ export default {
         if (res.data.success) {
           masterList.value = res.data.data;
         } else {
-          error.value = res.data.message;
+          formError.value = res.data.message;
         }
       } catch (e) {
-        error.value = '查詢失敗';
+        formError.value = '查詢失敗';
       } finally {
         loading.value = false;
       }
@@ -291,9 +293,9 @@ export default {
 
     // 查詢單號簽核狀態
     const querySignStatus = async (docNo) => {
-      loading.value = true;
-      signStatus.value = [];
-      error.value = '';
+  loading.value = true;
+  signStatus.value = [];
+  formError.value = '';
       // 依 docNo 的第6碼+1 設定 formTypeId
       //let formTypeId = 1;
       if (docNo && docNo.length >= 6 && !isNaN(parseInt(docNo[5], 10))) {
@@ -309,10 +311,10 @@ export default {
             ? res.data.data 
             : [res.data.data];
         } else {
-          error.value = res.data.message;
+          formError.value = res.data.message;
         }
       } catch (err) {
-        error.value = "查詢失敗: " + (err.response?.data?.message || err.message);
+        formError.value = "查詢失敗: " + (err.response?.data?.message || err.message);
       } finally {
         loading.value = false;
       }
@@ -323,12 +325,13 @@ export default {
 //    const error = ref('');
 
     const queryByAI = async () => {
-      error.value = '';
+      aiError.value = '';
+      formError.value = '';
       masterList.value = [];
       signStatus.value = [];
 
       if (!aiPrompt.value.trim()) {
-        error.value = '請輸入查詢需求';
+        aiError.value = '請輸入查詢需求';
         return;
       }
       loading.value = true;
@@ -342,10 +345,10 @@ export default {
           masterList.value = Array.isArray(res.data.data.data) ? res.data.data.data : [res.data.data.data];
           console.log('masterList.value', masterList.value);
         } else {
-          error.value = res.data.message;
+          aiError.value = res.data.message;
         }
       } catch (e) {
-        error.value = 'AI 查詢失敗: ' + e.message;
+        aiError.value = 'AI 查詢失敗: ' + e.message;
       } finally {
         loading.value = false;
       }
@@ -360,8 +363,9 @@ export default {
       supplyerName,
       goods,
       startDate,
-      endDate,
-      error,
+  endDate,
+  formError,
+  aiError,
       loading,
       masterList,
       signStatus,
@@ -444,6 +448,8 @@ export default {
 
 .btn-group {
   display: flex;
+  flex-direction: column; /* 垂直排列，讓錯誤顯示在按鈕下方 */
+  align-items: center;    /* 置中 */
   justify-content: center;
   width: 100%;
 }
@@ -476,9 +482,10 @@ export default {
 
 .error {
   color: #ff4444;
-  margin-left: 2px;
-  font-size: 1rem;
-  text-align: left;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  text-align: center;   /* 與按鈕置中對齊 */
+  display: block;       /* 確保換行顯示 */
 }
 
 .loading-spinner {
