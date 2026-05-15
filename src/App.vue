@@ -1,4 +1,22 @@
 <template>
+  <div class="app-root" :class="{ 'dark-mode': isDarkMode }">
+  <!-- 固定頂部：Logo + Header Bar -->
+  <div class="top-section">
+    <div class="logo-bar">
+      <img src="/logo.png" alt="金兆鎔" class="logo-img-center" @error="e => e.target.style.display='none'" />
+    </div>
+    <div class="app-header" :class="{ 'dark-mode': isDarkMode }">
+      <div class="header-title">T100表單資訊及簽核狀態查詢系統</div>
+      <div class="header-welcome">
+        <span v-if="currentUserName">歡迎，{{ currentUserName }}</span>
+        <span v-if="queryCount > 0" class="query-count">｜累積查詢 {{ queryCount }} 次</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主要內容區（統一寬度） -->
+  <div class="page-body">
+
   <div class="query-ai-row">
     <!-- 左側：表單查詢 -->
     <div class="form-query" :class="{ 'dark-mode': isDarkMode }">
@@ -148,6 +166,7 @@
             <th>提交時間</th>
             <th>流程狀態</th>
             <th>審核流程</th>
+            <th>附件</th>
           </tr>
         </thead>
         <tbody>
@@ -176,11 +195,26 @@
                 </tbody>
               </table>
             </td>
+            <td class="attachment-cell">
+              <div v-if="attachmentsMap[item.formNumber]">
+                <div v-if="attachmentsMap[item.formNumber].length === 0" class="no-attachment">無附件</div>
+                <div v-for="(att, aIdx) in attachmentsMap[item.formNumber]" :key="aIdx">
+                  <a v-if="permissionsMap[item.formNumber]"
+                     href="#"
+                     @click.prevent="previewFile(att['檔案路徑'], att['檔案名稱'], item.formNumber)">{{ att['檔案名稱'] }}</a>
+                  <span v-else class="no-permission-attachment" title="您沒有權限檢視此附件">🔒 {{ att['檔案名稱'] }}</span>
+                </div>
+              </div>
+              <div v-else class="no-attachment">-</div>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
-  </div>  
+  </div>
+
+  </div> <!-- /page-body -->
+  </div> <!-- /app-root -->
 </template>
 
 <script>
@@ -202,10 +236,36 @@ export default {
     const goods = ref('');
   const masterList = ref([]);
   const signStatus = ref([]);
+  const attachmentsMap = ref({});
+  const permissionsMap = ref({});
   const formError = ref('');
   const aiError = ref('');
     const loading = ref(false);
     const isDarkMode = ref(false);
+
+    // 從 URL 取得 BPM 登入者（token 方式，避免明碼）
+    const params = new URLSearchParams(window.location.search);
+    const currentUserId = ref('');
+    const currentUserName = ref('');
+
+    // 累積查詢次數（全域，存於 server）
+    const queryCount = ref(0);
+
+    const fetchQueryCount = async () => {
+      try {
+        const res = await fetch('/api/query-count');
+        const data = await res.json();
+        if (data.success) queryCount.value = data.count;
+      } catch (_) {}
+    };
+
+    const incrementQueryCount = async () => {
+      try {
+        const res = await fetch('/api/query-count/increment', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) queryCount.value = data.count;
+      } catch (_) {}
+    };
 
     // 日期預設
     const today = new Date();
@@ -221,10 +281,27 @@ export default {
       isDarkMode.value = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     };
 
-    onMounted(() => {
+    onMounted(async () => {
       checkDarkMode();
-      // 監聽系統顏色模式變化
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', checkDarkMode);
+      fetchQueryCount(); // 載入全域查詢次數
+
+      // 用 token 換取使用者資訊（token 一次性，換完即清除 URL）
+      const token = params.get('token');
+      if (token) {
+        try {
+          const res = await fetch(`/api/validate-token?token=${encodeURIComponent(token)}`);
+          const data = await res.json();
+          if (data.success) {
+            currentUserId.value = data.userId;
+            currentUserName.value = data.userName;
+          }
+        } catch (e) {
+          console.error('token 驗證失敗', e);
+        }
+        // 不論成功或失敗，清掉 URL 上的 token
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     });
 
     const formatFormNumber = () => {
@@ -240,7 +317,9 @@ export default {
       formError.value = '';
       aiError.value = '';
       masterList.value = [];
-      signStatus.value = []; // ← 修正這裡
+      signStatus.value = [];
+      attachmentsMap.value = {};
+      permissionsMap.value = {};
 
       // 日期必填且差距不可超過31天
       if (!startDate.value || !endDate.value) {
@@ -281,6 +360,7 @@ export default {
         });
         if (res.data.success) {
           masterList.value = res.data.data;
+          incrementQueryCount();
         } else {
           formError.value = res.data.message;
         }
@@ -293,23 +373,74 @@ export default {
 
     // 查詢單號簽核狀態
     const querySignStatus = async (docNo) => {
-  loading.value = true;
-  signStatus.value = [];
-  formError.value = '';
+      loading.value = true;
+      signStatus.value = [];
+      attachmentsMap.value = {};
+      permissionsMap.value = {};
+      formError.value = '';
       // 依 docNo 的第6碼+1 設定 formTypeId
-      //let formTypeId = 1;
       if (docNo && docNo.length >= 6 && !isNaN(parseInt(docNo[5], 10))) {
         formType.value = parseInt(docNo[5], 10) + 1;
       }
+
+      // 預先查詢 ReadAttachment 群組（只查一次，群組成員可讀所有附件）
+      let globalReadPermission = false;
+      if (currentUserId.value) {
+        try {
+          const groupRes = await fetch('/api/check-read-attachment-group', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUserId.value })
+          });
+          const groupData = await groupRes.json();
+          globalReadPermission = !!groupData.inGroup;
+        } catch { globalReadPermission = false; }
+      }
+
       try {
         const res = await axios.post('/api/form-query', {
           formTypeId: formType.value,
           formNumber: docNo
         });
         if (res.data.success) {
-          signStatus.value = Array.isArray(res.data.data) 
-            ? res.data.data 
+          signStatus.value = Array.isArray(res.data.data)
+            ? res.data.data
             : [res.data.data];
+          incrementQueryCount();
+          // 查詢每個單號的附件及權限
+          await Promise.all(
+            signStatus.value.map(async (item) => {
+              try {
+                const attRes = await axios.post('/api/form-attachments', { docNo: item.formNumber });
+                attachmentsMap.value[item.formNumber] = attRes.data.success ? attRes.data.data : [];
+              } catch {
+                attachmentsMap.value[item.formNumber] = [];
+              }
+              if (globalReadPermission) {
+                // ReadAttachment 群組成員直接放行，不需逐表單查詢
+                permissionsMap.value[item.formNumber] = true;
+              } else if (currentUserId.value || currentUserName.value) {
+                try {
+                  const permRes = await fetch('/api/check-attachment-permission', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      userId: currentUserId.value,
+                      userName: currentUserName.value,
+                      docNo: item.formNumber
+                    })
+                  });
+                  const permData = await permRes.json();
+                  permissionsMap.value[item.formNumber] = !!permData.allowed;
+                } catch {
+                  permissionsMap.value[item.formNumber] = false;
+                }
+              } else {
+                // 未登入者一律鎖定
+                permissionsMap.value[item.formNumber] = false;
+              }
+            })
+          );
         } else {
           formError.value = res.data.message;
         }
@@ -317,6 +448,24 @@ export default {
         formError.value = "查詢失敗: " + (err.response?.data?.message || err.message);
       } finally {
         loading.value = false;
+      }
+    };
+
+    const previewFile = async (filePath, fileName, docNo) => {
+      try {
+        const res = await fetch('/api/create-preview-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUserId.value, userName: currentUserName.value, docNo, filePath, logicalName: fileName })
+        });
+        const data = await res.json();
+        if (data.success) {
+          window.open(`/api/file-preview?token=${encodeURIComponent(data.token)}`, '_blank');
+        } else {
+          alert('無存取權限');
+        }
+      } catch (e) {
+        console.error('preview token 取得失敗', e);
       }
     };
 
@@ -329,6 +478,8 @@ export default {
       formError.value = '';
       masterList.value = [];
       signStatus.value = [];
+      attachmentsMap.value = {};
+      permissionsMap.value = {};
 
       if (!aiPrompt.value.trim()) {
         aiError.value = '請輸入查詢需求';
@@ -343,6 +494,7 @@ export default {
         if (res.data.success && res.data.data) {
           // 只取 res.data.data
           masterList.value = Array.isArray(res.data.data.data) ? res.data.data.data : [res.data.data.data];
+          incrementQueryCount();
           console.log('masterList.value', masterList.value);
         } else {
           aiError.value = res.data.message;
@@ -363,16 +515,22 @@ export default {
       supplyerName,
       goods,
       startDate,
-  endDate,
-  formError,
-  aiError,
+      endDate,
+      formError,
+      aiError,
       loading,
       masterList,
       signStatus,
+      attachmentsMap,
+      permissionsMap,
       aiPrompt,
       queryApplicant,
       querySignStatus,
-      queryByAI
+      queryByAI,
+      currentUserId,
+      currentUserName,
+      queryCount,
+      previewFile,
     };
   }
 };
@@ -386,9 +544,112 @@ export default {
   justify-content: center;
   align-items: flex-start;
   gap: 40px;
-  max-width: 1200px;
-  margin: 0 auto 20px auto;
-  flex-wrap: wrap; /* 螢幕太窄時自動換行 */
+  width: 100%;
+  margin: 0 0 20px 0;
+  flex-wrap: wrap;
+}
+
+/* ===== 整頁根容器 ===== */
+.app-root {
+  min-height: 100vh;
+  background-color: #f9f9f9;
+  color: #213547;
+}
+
+.app-root.dark-mode {
+  background-color: #1a1a1a;
+  color: #e0e0e0;
+}
+
+/* ===== 固定頂部區塊 ===== */
+.top-section {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.logo-bar {
+  background: #f9f9f9;
+  text-align: center;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.dark-mode .logo-bar {
+  background: #fff;
+  border-bottom-color: #ccc;
+}
+
+.dark-mode .page-body {
+  background-color: #1a1a1a;
+}
+
+.logo-img-center {
+  height: 48px;
+  max-width: 240px;
+  object-fit: contain;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  background: #1a73e8;
+  color: #fff;
+  padding: 3px 16px;
+  min-height: 22px;
+}
+
+.app-header.dark-mode {
+  background: #0d47a1;
+}
+
+.header-title {
+  flex: 1 1 auto;
+  text-align: center;
+  font-size: 1.1rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.header-welcome {
+  flex: 0 0 auto;
+  text-align: right;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.query-count {
+  opacity: 0.85;
+  font-size: 0.82rem;
+}
+
+/* ===== 主內容統一寬度 ===== */
+.page-body {
+  width: 98%;
+  margin: 0 auto;
+}
+
+
+.form-query h4 {
+  text-align: center;
+  margin: 4px 0 8px;
+}
+
+.result-section h3,
+.approval-section h3 {
+  background: #1a73e8;
+  color: #fff;
+  text-align: center;
+  margin: -5px -5px 8px -5px;
+  padding: 6px 12px;
+  border-radius: 3px 3px 0 0;
+  font-size: 1rem;
+  font-weight: bold;
+}
+
+.dark-mode .result-section h3,
+.dark-mode .approval-section h3 {
+  background: #0d47a1;
 }
 
 .form-query {
@@ -478,6 +739,14 @@ export default {
   margin-bottom: 2px;
   border-radius: 4px;
   border: 1px solid #888;
+  background-color: #fff;
+  color: #213547;
+}
+
+.dark-mode .ai-textbox {
+  background-color: #2d2d2d;
+  color: #e0e0e0;
+  border-color: #555;
 }
 
 .error {
@@ -497,19 +766,20 @@ export default {
 }
 
 .form-result {
-  flex: 1 1 98%;
+  width: 100%;
   margin-top: 3px;
   font-size: 1rem;
 }
 
 .result-section,
 .approval-section {
-  width:98%;
+  width: 100%;
   margin: 5px auto;
   background: #f9f9f9;
   padding: 5px;
   border-radius: 5px;
   transition: background-color 0.3s;
+  overflow-x: auto;
 }
 
 .result-table {
@@ -527,9 +797,9 @@ export default {
 
 .result-table th:nth-child(1),
 .result-table td:nth-child(1) {
-  width: 90px;
-  min-width: 90px;
-  max-width: 110px;
+  width: 130px;
+  min-width: 130px;
+  max-width: 140px;
   word-break: break-all;
 }
 .result-table th:nth-child(2),
@@ -558,15 +828,15 @@ export default {
 }
 .result-table th:nth-child(6),
 .result-table td:nth-child(6) {
-  width: 600px;
-  min-width: 600px;
-  max-width: 600px;
+  width: 890px;
+  min-width: 890px;
+  max-width: 890px;
 }
 
 .detail-table {
   width: 98%;
-  min-width: 580px;
-  max-width: 580px;
+  min-width: 870px;
+  max-width: 870px;
   border-collapse: collapse;
   margin: 5 auto;
   table-layout: fixed;
@@ -581,18 +851,22 @@ export default {
   word-break: break-all;
 }
 
+.detail-table th {
+  background-color: #bddcf7;
+}
+
 .detail-table th:nth-child(1),
 .detail-table td:nth-child(1) { width: 30px; }
 .detail-table th:nth-child(2),
-.detail-table td:nth-child(2) { width: 140px; }
+.detail-table td:nth-child(2) { width: 180px; }
 .detail-table th:nth-child(3),
-.detail-table td:nth-child(3) { width: 60px; }
+.detail-table td:nth-child(3) { width: 200px; }
 .detail-table th:nth-child(4),
-.detail-table td:nth-child(4) { width: 50px; }
+.detail-table td:nth-child(4) { width: 80px; }
 .detail-table th:nth-child(5),
 .detail-table td:nth-child(5) { width: 40px; }
 .detail-table th:nth-child(6),
-.detail-table td:nth-child(6) { width: 220px; text-align: left; }
+.detail-table td:nth-child(6) { width: 350px; text-align: left; }
 
 .result-section {
   background: #f9f9f9;
@@ -619,6 +893,7 @@ export default {
   background-color: #bddcf7;
   position: sticky;
   top: 0;
+  padding: 6px 8px;
 }
 
 .result-table tbody tr:nth-child(odd) {
@@ -655,6 +930,7 @@ export default {
 } 
 
 .dark-mode .result-table th,
+.dark-mode .detail-table th,
 .dark-mode .approvers-table th {
   background-color: #2a4365;
 }
@@ -726,7 +1002,7 @@ export default {
 }
 
 .approval-table th {
-  background-color: #e0eaff;
+  background-color: #bddcf7;
   position: sticky;
   top: 0;
 }
@@ -749,17 +1025,17 @@ export default {
 
 .approval-table th:nth-child(3),
 .approval-table td:nth-child(3) {
-  width: 160px;
-  min-width: 160px;
-  max-width: 180px;
+  width: 110px;
+  min-width: 110px;
+  max-width: 130px;
   word-break: break-all;
 }
 
 .approval-table th:nth-child(4),
 .approval-table td:nth-child(4) {
-  width: 100px;
-  min-width: 100px;
-  max-width: 120px;
+  width: 60px;
+  min-width: 60px;
+  max-width: 70px;
   word-break: break-all;
 }
 
@@ -773,21 +1049,68 @@ export default {
 
 .approval-table th:nth-child(6),
 .approval-table td:nth-child(6) {
-  width: 100px;
-  min-width: 100px;
-  max-width: 120px;
+  width: 70px;
+  min-width: 70px;
+  max-width: 80px;
   word-break: break-all;
 }
 
 .approval-table th:nth-child(7),
 .approval-table td:nth-child(7) {
-  width: 430px;
-  min-width: 430px;
-  max-width: 450px;
+  width: 280px;
+  min-width: 280px;
+  max-width: 300px;
   word-break: break-all;
 }
 .approval-table td:nth-child(7) {
   overflow-x: auto;
+}
+
+.approval-table th:nth-child(8),
+.approval-table td:nth-child(8) {
+  width: 220px;
+  min-width: 180px;
+  max-width: 260px;
+  text-align: left;
+  word-break: break-all;
+}
+
+.attachment-cell {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 10px;
+}
+
+.attachment-cell a {
+  display: block;
+  color: #2d8cf0;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+  word-break: break-word;
+  text-align: left;
+}
+
+.attachment-cell a:hover {
+  color: #1a6cbd;
+}
+
+.no-attachment {
+  color: #aaa;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.no-permission-attachment {
+  display: block;
+  color: #aaa;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+  word-break: break-word;
+  text-align: left;
+  cursor: not-allowed;
+  user-select: none;
 }
 
 .approval-table tbody tr:nth-child(odd) {
@@ -815,29 +1138,33 @@ export default {
   overflow-wrap: break-word;
 }
 
+.approvers-table th {
+  background-color: #bddcf7;
+}
+
 /* 明確設定每個欄位的寬度 */
 .approvers-table th:nth-child(1),
-.approvers-table td:nth-child(1) { 
-  width: 33.33% !important; /* 使用同等比例 */
-  min-width: 120px;
+.approvers-table td:nth-child(1) {
+  width: 22% !important;
+  min-width: 75px;
 }
 
 .approvers-table th:nth-child(2),
-.approvers-table td:nth-child(2) { 
-  width: 33.33% !important;
-  min-width: 120px;
+.approvers-table td:nth-child(2) {
+  width: 53% !important;
+  min-width: 90px;
 }
 
 .approvers-table th:nth-child(3),
-.approvers-table td:nth-child(3) { 
-  width: 33.33% !important;
-  min-width: 120px;
+.approvers-table td:nth-child(3) {
+  width: 23% !important;
+  min-width: 70px;
 }
     
 /* 確保父容器不會限制寬度 */
 .approval-table td:nth-child(7) {
   padding: 10px;
-  min-width: 430px;
+  min-width: 280px;
 }
 
 .approval-table td:nth-child(7) > table {
